@@ -52,6 +52,84 @@ function collectStrings(value: unknown): string[] {
 }
 
 describe("LocalSpeechWorkerRuntime", () => {
+  it.each([
+    { turnDetectionSilenceMs: undefined, stillOpenAfterMs: 900, stoppedAfterMs: 1100 },
+    { turnDetectionSilenceMs: 3000, stillOpenAfterMs: 2900, stoppedAfterMs: 3100 },
+  ])(
+    "ends a turn after $stoppedAfterMs ms of silence when configured with $turnDetectionSilenceMs",
+    async ({ turnDetectionSilenceMs, stillOpenAfterMs, stoppedAfterMs }) => {
+      let detected = false;
+      let buffered = 0;
+      const native = {
+        Vad: class {
+          acceptWaveform() {}
+          isDetected() {
+            return detected;
+          }
+          isEmpty() {
+            return true;
+          }
+          flush() {}
+          reset() {}
+        },
+        CircularBuffer: class {
+          push(samples: Float32Array) {
+            buffered += samples.length;
+          }
+          get(_start: number, length: number) {
+            return new Float32Array(length);
+          }
+          pop(length: number) {
+            buffered -= length;
+          }
+          size() {
+            return buffered;
+          }
+          head() {
+            return 0;
+          }
+          reset() {
+            buffered = 0;
+          }
+        },
+      } as unknown as SherpaOnnxNodeModule;
+      const { runtime, events } = createVirtualRuntimeFixture({
+        native,
+        ensureVadModel: async () => path.join(tmpdir(), "silero_vad.onnx"),
+      });
+      await runtime.handleRequest({
+        type: "session.create",
+        requestId: "req-vad",
+        config: {
+          modelsDir: tmpdir(),
+          voiceSttModel: "parakeet-tdt-0.6b-v2-int8",
+          dictationSttModel: "parakeet-tdt-0.6b-v2-int8",
+          voiceTtsModel: "kokoro-en-v0_19",
+          turnDetectionSilenceMs,
+        },
+        sessionId: "s-vad",
+        kind: "vad",
+      });
+      const feed = (ms: number, speech: boolean) => {
+        detected = speech;
+        return runtime.handleRequest({
+          type: "session.append",
+          requestId: "req-append",
+          sessionId: "s-vad",
+          audio: bufferToWorkerBytes(Buffer.alloc(ms * 32)),
+        });
+      };
+      const stopped = () => events.filter((event) => event.type === "session.speech_stopped");
+
+      await feed(1000, true);
+      await feed(stillOpenAfterMs, false);
+      expect(stopped()).toHaveLength(0);
+
+      await feed(stoppedAfterMs - stillOpenAfterMs, false);
+      expect(stopped()).toHaveLength(1);
+    },
+  );
+
   it("chdirs into non-ASCII modelsDir and passes pure ASCII relative paths for STT, VAD, and TTS", async () => {
     const parentCwdBefore = process.cwd();
     const root = makeRootWithKoreanSegment();

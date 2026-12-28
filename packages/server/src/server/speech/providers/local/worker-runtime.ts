@@ -314,7 +314,11 @@ export class LocalSpeechWorkerRuntime {
         this.logger.warn({ err }, "Failed to provision Silero VAD model, falling back to bundled");
       }
       const provider = new SherpaSileroTurnDetectionProvider(
-        { modelPath: vadModelPath, loadNative: this.loadNative },
+        {
+          modelPath: vadModelPath,
+          loadNative: this.loadNative,
+          silenceMs: message.config.turnDetectionSilenceMs,
+        },
         this.logger,
       );
       const session = provider.createSession({ logger: this.logger });

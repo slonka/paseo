@@ -172,6 +172,7 @@ const FeatureVoiceModeSchema = z
     turnDetection: z
       .object({
         provider: SpeechProviderIdSchema.optional(),
+        silenceMs: z.number().int().positive().optional(),
       })
       .strict()
       .optional(),
