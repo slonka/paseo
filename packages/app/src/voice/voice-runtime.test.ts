@@ -12,6 +12,11 @@ const SEGMENT_MIME_TYPE = "audio/pcm;rate=24000;bits=16";
 // Resolved before fake timers install so cue loading never waits on real module IO.
 const preloadedCue = await loadThinkingCue();
 const loadPreloadedCue = async () => preloadedCue;
+const inputCue = {
+  type: "audio/pcm;rate=16000;bits=16",
+  size: 2,
+  arrayBuffer: async () => new ArrayBuffer(2),
+};
 
 function createAudioEngineMock(): AudioEngine {
   return {
@@ -74,6 +79,7 @@ function createServerInfo(): DaemonServerInfo {
 function createRuntime(options?: {
   engine?: AudioEngine;
   getServerInfo?: (serverId: string) => DaemonServerInfo | null;
+  hasPendingInput?: (serverId: string, agentId: string) => boolean;
 }) {
   const engine = options?.engine ?? createAudioEngineMock();
   const deactivateKeepAwake = vi.fn().mockResolvedValue(undefined);
@@ -83,6 +89,8 @@ function createRuntime(options?: {
     activateKeepAwake: vi.fn().mockResolvedValue(undefined),
     deactivateKeepAwake,
     loadThinkingCue: loadPreloadedCue,
+    loadInputNeededCue: async () => inputCue,
+    hasPendingInput: options?.hasPendingInput ?? (() => false),
   });
 
   return { runtime, engine, deactivateKeepAwake };
@@ -653,5 +661,86 @@ describe("voice runtime", () => {
 
     expect(listener).not.toHaveBeenCalled();
     unsubscribe();
+  });
+});
+
+describe("voice runtime input-needed cue", () => {
+  async function startWaiting(initial: string[] = []) {
+    const pending = new Set(initial);
+    const engine = createAudioEngineMock();
+    const { runtime } = createRuntime({
+      engine,
+      hasPendingInput: (_serverId, agentId) => pending.has(agentId),
+    });
+    runtime.registerSession(createSessionAdapter());
+    await runtime.startVoice("server-1", "agent-1");
+    const cuePlays = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return vi.mocked(engine.play).mock.calls.filter(([source]) => source === inputCue).length;
+    };
+    const setPending = (agentId: string, isPending: boolean) => {
+      if (isPending) pending.add(agentId);
+      else pending.delete(agentId);
+      runtime.onPendingInputChanged();
+    };
+    return { runtime, engine, cuePlays, setPending };
+  }
+
+  it("plays once each time the agent starts waiting", async () => {
+    const { runtime, cuePlays, setPending } = await startWaiting();
+
+    setPending("agent-1", true);
+    expect(await cuePlays()).toBe(1);
+
+    runtime.onPendingInputChanged();
+    expect(await cuePlays()).toBe(1);
+
+    setPending("agent-1", false);
+    setPending("agent-1", true);
+    expect(await cuePlays()).toBe(2);
+  });
+
+  it("does not replay after a reconnect", async () => {
+    const { runtime, cuePlays, setPending } = await startWaiting();
+    setPending("agent-1", true);
+    expect(await cuePlays()).toBe(1);
+
+    runtime.updateSessionConnection("server-1", false);
+    runtime.updateSessionConnection("server-1", true);
+    await cuePlays();
+    runtime.onPendingInputChanged();
+
+    expect(await cuePlays()).toBe(1);
+  });
+
+  it("plays once for a request already waiting when voice mode starts", async () => {
+    const { runtime, cuePlays } = await startWaiting(["agent-1"]);
+    expect(await cuePlays()).toBe(1);
+
+    runtime.onPendingInputChanged();
+    expect(await cuePlays()).toBe(1);
+  });
+
+  it("ignores requests of other agents", async () => {
+    const { cuePlays, setPending } = await startWaiting();
+
+    setPending("agent-2", true);
+
+    expect(await cuePlays()).toBe(0);
+  });
+
+  it("tries again after the user's speech dropped the queued cue", async () => {
+    const { runtime, engine, cuePlays, setPending } = await startWaiting();
+    vi.mocked(engine.play).mockRejectedValueOnce(new Error("Playback stopped"));
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+
+    setPending("agent-1", true);
+    expect(await cuePlays()).toBe(1);
+
+    runtime.onServerSpeechStateChanged("server-1", true);
+    expect(await cuePlays()).toBe(1);
+    runtime.onServerSpeechStateChanged("server-1", false);
+
+    expect(await cuePlays()).toBe(2);
   });
 });

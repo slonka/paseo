@@ -19,6 +19,7 @@ import {
   type VoiceRuntimeTelemetrySnapshot,
 } from "@/voice/voice-runtime";
 import { loadThinkingCue } from "@/voice/thinking-cue";
+import { loadInputNeededCue } from "@/voice/input-needed-cue";
 
 interface VoiceContextValue extends VoiceRuntimeSnapshot {
   startVoice: (serverId: string, agentId: string) => Promise<void>;
@@ -145,6 +146,11 @@ export function VoiceProvider({ children }: VoiceProviderProps) {
         await deactivateKeepAwake(tag);
       },
       loadThinkingCue,
+      loadInputNeededCue,
+      hasPendingInput: (serverId, agentId) => {
+        const pending = useSessionStore.getState().sessions[serverId]?.pendingPermissions;
+        return Array.from(pending?.values() ?? []).some((entry) => entry.agentId === agentId);
+      },
     });
 
     engineRef.current = engine;
@@ -155,6 +161,9 @@ export function VoiceProvider({ children }: VoiceProviderProps) {
   const runtime = runtimeRef.current!;
 
   useEffect(() => pluginAudioOutput.attach(engine), [engine]);
+
+  // A store subscription rather than a render effect, so it also runs while the app is hidden.
+  useEffect(() => useSessionStore.subscribe(() => runtime.onPendingInputChanged()), [runtime]);
 
   useEffect(() => {
     return () => {

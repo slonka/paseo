@@ -3,6 +3,7 @@ import type { AgentStreamEventPayload, SessionOutboundMessage } from "@getpaseo/
 import { resolveVoiceUnavailableMessage } from "@/utils/server-info-capabilities";
 import type { DaemonServerInfo } from "@/stores/session-store";
 import type { AudioEngine } from "@/audio";
+import type { AudioPlaybackSource } from "@/audio/audio-engine-types";
 import type { ThinkingCue } from "@/voice/thinking-cue";
 
 const PCM_MIME_TYPE = "audio/pcm;rate=16000;bits=16";
@@ -64,6 +65,9 @@ export interface VoiceRuntimeDeps {
   activateKeepAwake(tag: string): Promise<void>;
   deactivateKeepAwake(tag: string): Promise<void>;
   loadThinkingCue(): Promise<ThinkingCue>;
+  loadInputNeededCue(): Promise<AudioPlaybackSource>;
+  /** Whether the agent has a permission request or question waiting for the user. */
+  hasPendingInput(serverId: string, agentId: string): boolean;
 }
 
 interface RuntimeSessionState {
@@ -174,6 +178,7 @@ export interface VoiceRuntime {
   destroy(): Promise<void>;
   toggleMute(): void;
   isVoiceModeForAgent(serverId: string, agentId: string): boolean;
+  onPendingInputChanged(): void;
   shouldPlayVoiceAudio(serverId: string): boolean;
   onAssistantAudioStarted(serverId: string): void;
   onAssistantAudioFinished(serverId: string): void;
@@ -217,6 +222,10 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
     });
     return cueLoad;
   }
+  const inputCue: { played: boolean; controller: AbortController | null } = {
+    played: false,
+    controller: null,
+  };
   function emit(): void {
     for (const listener of listeners) {
       listener();
@@ -444,6 +453,52 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
     }
   }
 
+  function resetInputCue(): void {
+    inputCue.controller?.abort();
+    inputCue.controller = null;
+    inputCue.played = false;
+  }
+
+  /**
+   * Sounds once each time the agent starts waiting for the user. A cue dropped from the
+   * playback queue before it finished is tried again when the user stops talking.
+   */
+  function reconcileInputCue(): void {
+    const { isVoiceMode, phase, activeServerId, activeAgentId } = state.snapshot;
+    if (!isVoiceMode || phase === "starting" || phase === "stopping") {
+      return;
+    }
+    if (!activeServerId || !activeAgentId) {
+      return;
+    }
+    if (!deps.hasPendingInput(activeServerId, activeAgentId)) {
+      resetInputCue();
+      return;
+    }
+    if (inputCue.played || inputCue.controller || state.serverSpeechDetected) {
+      return;
+    }
+
+    const controller = new AbortController();
+    inputCue.controller = controller;
+    void deps
+      .loadInputNeededCue()
+      .then((source) => deps.engine.play(source, controller.signal))
+      .then(() => {
+        if (inputCue.controller === controller) {
+          inputCue.played = true;
+          inputCue.controller = null;
+        }
+        return;
+      })
+      .catch((error) => {
+        if (inputCue.controller === controller) {
+          inputCue.controller = null;
+          console.warn(`[VoiceRuntime#${instanceId}] Input cue playback failed:`, error);
+        }
+      });
+  }
+
   function resetCaptureTelemetry(): void {
     clearSegmentDurationTimer();
     state.serverSpeechStartedAt = null;
@@ -543,6 +598,7 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
 
   async function performLocalStop(): Promise<void> {
     stopCue();
+    resetInputCue();
     uploader.reset();
     resetPlaybackState();
     deps.engine.stop();
@@ -742,6 +798,7 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
       let enabledCurrentVoiceMode = false;
       state.generation = generation;
       state.transportReady = false;
+      resetInputCue();
       patchSnapshot((prev) => ({
         ...prev,
         isVoiceSwitching: true,
@@ -786,6 +843,7 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
           phase: "listening",
           isMuted: deps.engine.isMuted(),
         }));
+        reconcileInputCue();
       } catch (error) {
         if (enabledCurrentVoiceMode) {
           await session.adapter.setVoiceMode(false).catch(() => undefined);
@@ -807,6 +865,7 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
 
       try {
         stopCue();
+        resetInputCue();
         state.serverSpeechDetected = false;
         resetCaptureTelemetry();
         uploader.reset();
@@ -862,6 +921,8 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
         state.snapshot.activeAgentId === agentId
       );
     },
+
+    onPendingInputChanged: reconcileInputCue,
 
     shouldPlayVoiceAudio: acceptsVoiceEvents,
 
@@ -935,6 +996,7 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
       }));
       reconcileSegmentDurationTimer();
       reconcileCue();
+      reconcileInputCue();
     },
 
     onTurnEvent(serverId, agentId, eventType) {
