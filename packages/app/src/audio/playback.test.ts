@@ -111,6 +111,12 @@ test("ending the voice waiting cue leaves a plugin's active audio playing", asyn
     activateKeepAwake: async () => {},
     deactivateKeepAwake: async () => {},
     loadThinkingCue: async () => (await import("../voice/thinking-cue")).loadThinkingCue(),
+    loadInputNeededCue: async () => ({
+      type: "audio/pcm",
+      size: 0,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }),
+    hasPendingInput: () => false,
   });
   runtime.registerSession({
     serverId: "host",
