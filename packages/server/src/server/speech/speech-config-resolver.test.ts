@@ -6,6 +6,21 @@ import { PersistedConfigSchema } from "../persisted-config.js";
 import { resolveSpeechConfig } from "./speech-config-resolver.js";
 
 describe("resolveSpeechConfig", () => {
+  test("passes the configured turn-detection silence to the local provider", () => {
+    const resolve = (turnDetection: Record<string, unknown>) =>
+      resolveSpeechConfig({
+        paseoHome: "/tmp/paseo-home",
+        env: {} as NodeJS.ProcessEnv,
+        persisted: PersistedConfigSchema.parse({
+          features: { voiceMode: { enabled: true, turnDetection } },
+        }),
+      }).speech.local;
+
+    expect(resolve({ silenceMs: 3000 })?.turnDetectionSilenceMs).toBe(3000);
+    expect(resolve({})).not.toHaveProperty("turnDetectionSilenceMs");
+    expect(() => resolve({ silenceMs: 0 })).toThrow();
+  });
+
   test("resolves local-first defaults with voice mode off until turned on", () => {
     const paseoHome = "/tmp/paseo-home";
     const persisted = PersistedConfigSchema.parse({});

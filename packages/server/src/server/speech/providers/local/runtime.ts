@@ -162,6 +162,7 @@ export async function initializeLocalSpeechServices(params: {
           voiceTtsModel: localModels.voiceLocalTtsModel,
           voiceTtsSpeakerId: speechConfig?.local?.models.voiceTtsSpeakerId,
           voiceTtsSpeed: speechConfig?.local?.models.voiceTtsSpeed,
+          turnDetectionSilenceMs: speechConfig?.local?.turnDetectionSilenceMs,
         },
       })
     : null;

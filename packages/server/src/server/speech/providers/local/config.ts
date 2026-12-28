@@ -25,6 +25,7 @@ export interface LocalSpeechModelConfig {
 export interface LocalSpeechProviderConfig {
   modelsDir: string;
   models: LocalSpeechModelConfig;
+  turnDetectionSilenceMs?: number;
 }
 
 export interface ResolvedLocalSpeechConfig {
@@ -210,6 +211,7 @@ export function resolveLocalSpeechConfig(params: {
   );
 
   const resolvedVoiceTtsSpeakerId = parsed.voiceLocalTtsSpeakerId ?? 0;
+  const turnDetectionSilenceMs = params.persisted.features?.voiceMode?.turnDetection?.silenceMs;
 
   return {
     modelsDir: parsed.modelsDir,
@@ -231,6 +233,7 @@ export function resolveLocalSpeechConfig(params: {
               ? { voiceTtsSpeed: parsed.voiceLocalTtsSpeed }
               : {}),
           },
+          ...(turnDetectionSilenceMs !== undefined ? { turnDetectionSilenceMs } : {}),
         }
       : undefined,
   };
