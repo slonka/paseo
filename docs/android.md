@@ -10,6 +10,9 @@ Controlled by `APP_VARIANT` and `PASEO_ANDROID_NIGHTLY` in `packages/app/app.con
 | `development` | Paseo Debug   | `sh.paseo.debug`   | `GOOGLE_SERVICES_FILE_DEBUG`   |
 | `nightly`     | Paseo Nightly | `sh.paseo.nightly` | `GOOGLE_SERVICES_FILE_NIGHTLY` |
 
+Push in a self-built APK needs your own Firebase config file and your own EAS project, because Expo sends each push with the FCM key stored on the project.
+Upload an FCM V1 service account key to that project, then build with `PASEO_EAS_PROJECT_ID` and `PASEO_EAS_OWNER`.
+
 Set `PASEO_ANDROID_NIGHTLY=1` (as the `nightly-apk` EAS profile does) for the side-by-side Nightly build.
 
 EAS profiles: `development`, `production`, `production-apk`, and `nightly-apk` in `packages/app/eas.json`.

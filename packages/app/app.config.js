@@ -38,6 +38,14 @@ function resolveSecretFile(params) {
   return undefined;
 }
 
+// A self-built app needs its own EAS project, which holds the FCM key Expo sends pushes with.
+function resolveEasProject() {
+  return {
+    projectId: readTrimmedEnv("PASEO_EAS_PROJECT_ID") ?? "0e7f65ce-0367-46c8-a238-2b65963d235a",
+    owner: readTrimmedEnv("PASEO_EAS_OWNER") ?? "getpaseo",
+  };
+}
+
 function resolveBuildProfile(isFdroidBuild) {
   if (isFdroidBuild) {
     return {
@@ -138,6 +146,7 @@ module.exports = ({ config } = {}) => {
     : (config?.version ?? pkg.version);
   const nightlyCommit = readTrimmedEnv("PASEO_NIGHTLY_COMMIT");
 
+  const easProject = resolveEasProject();
   const buildProfile = resolveBuildProfile(isFdroidBuild);
   const variant = resolveVariant(appVariant, isAndroidNightly);
   const appConfigVersion = getAppConfigVersion(nightlyVersionInput, {
@@ -263,9 +272,9 @@ module.exports = ({ config } = {}) => {
       diagnosticBuildTime: process.env.PASEO_DIAGNOSTIC_BUILD_TIME,
       router: {},
       eas: {
-        projectId: "0e7f65ce-0367-46c8-a238-2b65963d235a",
+        projectId: easProject.projectId,
       },
     },
-    owner: "getpaseo",
+    owner: easProject.owner,
   };
 };

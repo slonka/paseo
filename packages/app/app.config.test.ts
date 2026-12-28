@@ -49,6 +49,26 @@ async function resolveAndroidAppThemeItems(): Promise<Record<string, string>> {
   return Object.fromEntries((appTheme?.item ?? []).map((item) => [item.$.name, item._]));
 }
 
+describe("push project", () => {
+  const appConfig = require("./app.config");
+
+  afterEach(() => {
+    delete process.env.PASEO_EAS_PROJECT_ID;
+    delete process.env.PASEO_EAS_OWNER;
+  });
+
+  it("is Paseo's unless a self-built app names its own", () => {
+    expect(appConfig({}).owner).toBe("getpaseo");
+    expect(appConfig({}).extra.eas.projectId).toBe("0e7f65ce-0367-46c8-a238-2b65963d235a");
+
+    process.env.PASEO_EAS_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
+    process.env.PASEO_EAS_OWNER = "someone";
+
+    expect(appConfig({}).owner).toBe("someone");
+    expect(appConfig({}).extra.eas.projectId).toBe("00000000-0000-0000-0000-000000000000");
+  });
+});
+
 describe("Android app config", () => {
   afterEach(() => {
     if (originalFdroidFlag === undefined) {
