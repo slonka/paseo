@@ -5,6 +5,7 @@ import pino from "pino";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { getLocalSpeechModelDir, type LocalSpeechModelId } from "./models.js";
+import { bufferToWorkerBytes } from "./worker-bytes.js";
 import { engineFiles, getSherpaOnnxModelSpec } from "./sherpa/model-catalog.js";
 import type { SherpaOnnxNodeModule } from "./sherpa/sherpa-onnx-node-loader.js";
 import { LocalSpeechWorkerRuntime } from "./worker-runtime.js";
@@ -93,11 +94,15 @@ describe("LocalSpeechWorkerRuntime", () => {
           }
         },
       } as unknown as SherpaOnnxNodeModule;
-      const { runtime, events } = createVirtualRuntimeFixture({
-        native,
+      const events: LocalSpeechWorkerToParentMessage[] = [];
+      const runtime = new LocalSpeechWorkerRuntime({
+        logger: pino({ level: "silent" }),
+        sendToParent: (message) => events.push(message),
+        loadNative: () => native,
+        chdir: () => {},
         ensureVadModel: async () => path.join(tmpdir(), "silero_vad.onnx"),
       });
-      await runtime.handleRequest({
+      await runtime.handleMessage({
         type: "session.create",
         requestId: "req-vad",
         config: {
@@ -112,7 +117,7 @@ describe("LocalSpeechWorkerRuntime", () => {
       });
       const feed = (ms: number, speech: boolean) => {
         detected = speech;
-        return runtime.handleRequest({
+        return runtime.handleMessage({
           type: "session.append",
           requestId: "req-append",
           sessionId: "s-vad",
